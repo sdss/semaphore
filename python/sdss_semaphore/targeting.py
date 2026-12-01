@@ -4,6 +4,8 @@ import warnings
 from typing import Union, Tuple, Iterable, Optional, List
 from sdss_semaphore import BaseFlags, cached_class_property, logger
 import importlib.resources as resources
+from glob import glob
+import re
 
 class BaseTargetingFlags(BaseFlags):
 
@@ -231,66 +233,218 @@ class BaseTargetingFlags(BaseFlags):
         raise NotImplementedError(f"`_MAPPING_BASENAME` must be defined in subclass")
 
     @classmethod
-    def set_version(cls, version: int):
-        """Set the SDSSC2BV value and reload the mapping."""
-        if getattr(cls, "version", None) == version and hasattr(cls, "_mapping_"):
-            # If the version matches the current one and the mapping is cached, do nothing
-            return
-        
-        MAPPING_BASENAME = cls._MAPPING_BASENAME.format(version = version)
-        try: #python 3.9+
-            path = resources.files(__name__.split('.')[0]).joinpath('etc',f'{MAPPING_BASENAME}')
-        except: #python 3.7,3.8
-            try:
-                with resources.path(__name__.split('.')[0]+'.etc', f'{MAPPING_BASENAME}') as path:
-                    path = str(path)
-            except FileNotFoundError:
-                path = ''
+    def _resolve_mapping_config(cls):
+        """Return available mapping versions"""
+        pass
 
-            
-        if not os.path.exists(path):
-            warnings.warn(
-                f"{cls._ver_name} = {version} is invalid, defaulting to {cls._ver_name} = {cls.version}",
-                InvalidVersionWarning)
-            cls.MAPPING_BASENAME = cls._MAPPING_BASENAME.format(version = cls.version)
-            return
- 
-        logger.debug(f"Using {cls._ver_name}={version} from {path}")
-        cls.version = version
-        cls.MAPPING_PATH = os.path.dirname(path)
-        cls.MAPPING_BASENAME = MAPPING_BASENAME
+    @classmethod
+    def _get_mapping_class(cls):
+        """Resolve the version from arguments/environment."""
+        pass
 
-        # Clear the cached mapping so it will be reloaded
-        if hasattr(cls, '_mapping_'):
-            del cls._mapping_
+    @classmethod
+    def _get_mapping_path(cls):
+        """Validate and return the mapping resource for one survey/version."""
+        pass    
 
 class InvalidVersionWarning(Warning):
     """Custom warning for invalid version values."""
     pass
 
+class InvalidSurveyError(ValueError):
+    """Raised when no target mapping exists for the requested survey."""
+    pass
+
 class TargetingFlags(BaseTargetingFlags):
 
-    """Communicating with SDSS-V targeting flags."""
+    """Communicating with SDSS targeting flags."""
 
+    _mapping_classes = {}
     dtype, n_bits = (np.uint8, 8)
-    version = 4
+    version = None
+    survey = None
     _ver_name = 'SDSSC2BV'
-    _MAPPING_BASENAME = "sdss5_target_{version}_with_groups.csv"
-        
-    # TODO: Metadata about mapping version should be stored in the MAPPING_BASENAME file
-    #       and be assigned as a cached class property once the file is loaded.
+
+    _MAPPING_BASENAME = "{survey}_target_{version}_with_groups.csv"
+
+    @staticmethod
+    def _get_ver_name(survey: str) -> str:
+        if survey == "sdss5":
+            return "SDSSC2BV"
+        return f"{survey.upper()}CBV"
+
+    @staticmethod
+    def _normalize_survey(survey: str) -> str:
+        roman = {
+            "I": 1,
+            "II": 2,
+            "III": 3,
+            "IV": 4,
+            "V": 5,
+            "VI": 6,
+            "VII": 7,
+        }
+
+        survey = survey.lower()
+        match = re.fullmatch(r"sdss-?([ivx]+)", survey, re.IGNORECASE)
+
+        if match:
+            numeral = match.group(1).upper()
+            if numeral in roman:
+                return f"sdss{roman[numeral]}"
+
+        return survey
+
+    @classmethod
+    def _resolve_mapping_config(
+        cls,
+        survey: Optional[str] = None,
+        sdssc2bv: Optional[int] = None,
+    ) -> Tuple[str, int]:
+        """Resolve the survey and mapping version from arguments/environment."""
+
+        survey = cls._normalize_survey(survey or "sdss5")
+        ver_name = cls._get_ver_name(survey)
+
+        # An explicitly supplied value always wins.
+        if sdssc2bv is not None:
+            return survey, int(sdssc2bv)
+
+        # Use the survey-specific environment variable.
+        version = os.getenv(ver_name)
+        if version is not None:
+            return survey, int(version)
+
+        # Otherwise use the latest available mapping for this survey.
+        return survey, max(cls._available_mapping_versions(survey))
     
-    # TODO: Update this file once we have finalised the format and content.
+    @classmethod
+    def _get_mapping_class(cls, survey, version):
+        key = (survey, version)
+    
+        if key in cls._mapping_classes:
+            return cls._mapping_classes[key]
+
+        path, basename = cls._get_mapping_path(version, survey)
+
+        mapping_class = type(
+            f"{cls.__name__}_{survey}_{version}",
+            (cls,),
+            {
+                "survey": survey,
+                "version": version,
+                "MAPPING_PATH": os.path.dirname(str(path)),
+                "MAPPING_BASENAME": basename,
+                "_ver_name": cls._get_ver_name(survey),
+            },
+        )
+
+        cls._mapping_classes[key] = mapping_class
+        return mapping_class
+
+    @classmethod
+    def _available_mapping_versions(cls, survey: str) -> List[int]:
+        """Return available mapping versions for one survey."""
+        package = __name__.split(".")[0]
+
+        try:  # Python 3.9+
+            etc = resources.files(package).joinpath("etc")
+            mapping_names = {item.name for item in etc.iterdir()}
+
+        except AttributeError:  # Python 3.7–3.8
+            mapping_names = set(resources.contents(f"{package}.etc"))
+
+        prefix = f"{survey}_target_"
+        suffix = "_with_groups.csv"
+
+        versions = []
+        for name in mapping_names:
+            if name.startswith(prefix) and name.endswith(suffix):
+                version_text = name[len(prefix):-len(suffix)]
+                try:
+                    versions.append(int(version_text))
+                except ValueError:
+                    pass
+
+        if not versions:
+            raise InvalidSurveyError(
+                f"survey = {survey!r} is invalid or has no mapping files"
+            )
+
+        return sorted(versions)
+
+    @classmethod
+    def _get_mapping_path(cls, version: int, survey: str):
+        """Validate and return the mapping resource for one survey/version."""
+        package = __name__.split(".")[0]
+        basename = cls._MAPPING_BASENAME.format(
+            survey=survey,
+            version=version,
+        )
+
+        try:  # Python 3.9+
+            etc = resources.files(package).joinpath("etc")
+            mapping_names = {item.name for item in etc.iterdir()}
+            path = etc.joinpath(basename)
+
+        except AttributeError:  # Python 3.7–3.8
+            etc_package = f"{package}.etc"
+            mapping_names = set(resources.contents(etc_package))
+
+            try:
+                with resources.path(etc_package, basename) as resource_path:
+                    path = str(resource_path)
+            except FileNotFoundError:
+                path = ""
+
+        if basename not in mapping_names:
+            survey_prefix = f"{survey}_target_"
+            version_suffix = f"_target_{version}_with_groups.csv"
+
+            survey_exists = any(
+                name.startswith(survey_prefix) for name in mapping_names
+            )
+
+            if not survey_exists:
+                raise InvalidSurveyError(
+                    f"survey = {survey!r} is invalid"
+                )
+
+            warnings.warn(
+                f"SDSSC2BV_{survey.upper()} = {version} is invalid",
+                InvalidVersionWarning,
+            )
+            raise ValueError(
+                f"No mapping exists for survey={survey!r}, version={version}"
+            )
+
+        return path, basename
+
+    def __new__(cls, array=None, sdssc2bv=None, survey=None, *args, **kwargs):
+        # Only redirect construction of the public base class.
+        if cls is TargetingFlags:
+            survey, sdssc2bv = cls._resolve_mapping_config(
+                survey=survey,
+                sdssc2bv=sdssc2bv,
+            )
+            mapping_class = cls._get_mapping_class(
+                survey=survey,
+                version=sdssc2bv,
+            )
+            return object.__new__(mapping_class)
+
+        # A configured subclass is being instantiated.
+        return object.__new__(cls)
 
     def __init__(self,
                  array: Optional[Union[np.ndarray, Iterable[Iterable[int]],
                                  Iterable[bytearray], Iterable['BaseFlags']]] = None, #Flag array
                  sdssc2bv: Optional[int] = None, #manually set the Carton to bit version
+                 survey: Optional[str] = None, #set survey for mappint file
                  *params,  # *params for extra (unexpected) positional arguments
                  **kwargs  # **kwargs for extra (unexpected) keyword arguments
                  ) -> None:
         """Initialize TargetingFlags with an optional sdssc2bv value."""
-        if sdssc2bv is None:
-            sdssc2bv = int(os.getenv('SDSSC2BV', default=self.version))
-        self.set_version(sdssc2bv)
+
         super().__init__(array)
+
