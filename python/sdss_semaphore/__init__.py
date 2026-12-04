@@ -383,9 +383,14 @@ class BaseFlags:
         # to clear a ficticious bit at position 2**128
         num, offset = np.divmod(bit, self.n_bits)
         N, B = self.array.shape
-        is_set_able = B > num
-        offset = offset[is_set_able]
-        mask = ~(np.left_shift(1, offset)).astype(self.dtype)
+        if num >= B:
+            return self
+        # Keep the mask scalar.  NumPy 2 no longer permits assigning the
+        # one-element array produced by boolean indexing to a scalar cell.
+        mask = np.dtype(self.dtype).type((1 << self.n_bits) -1 - (1 << offset))
+        #is_set_able = B > num
+        #offset = offset[is_set_able]
+        #mask = ~(np.left_shift(1, offset)).astype(self.dtype)
         self.array[index, num] &= mask
         return self
     
