@@ -2,7 +2,7 @@
 #
 # main.py
 import numpy as np
-from pytest import mark, raises
+from pytest import mark, raises, warns
 from unittest import mock
 from pathlib import Path
 import contextlib
@@ -11,9 +11,9 @@ import sys
 from astropy.table import Table
 
 
-from sdss_semaphore.targeting import TargetingFlags
+from sdss_semaphore.targeting import TargetingFlags, SDSS6_TargetingFlags
 from sdss_semaphore import BaseFlags, cached_class_property
-from sdss_semaphore.targeting import BaseTargetingFlags
+from sdss_semaphore.targeting import BaseTargetingFlags, InvalidVersionWarning
 
 
 class TestFlags(object):
@@ -106,22 +106,19 @@ class TestFlags(object):
             else:
                 assert counts[label] == 0    
 
+        with warns(InvalidVersionWarning):
+            f = TargetingFlags(sdssc2bv=-1)
 
-        f = TargetingFlags(sdssc2bv=-1)
 
-
-class TestMapping(BaseTargetingFlags):
+class MappingWithoutConfiguration(BaseTargetingFlags):
     pass
 def test_base_mapping_basename_raises():
     with raises(NotImplementedError, match="`_MAPPING_BASENAME` must be defined in subclass"):
-        #del TestMapping._MAPPING_BASENAME
-        _ = TestMapping._MAPPING_BASENAME
+        _ = MappingWithoutConfiguration._MAPPING_BASENAME
     with raises(NotImplementedError, match="`version` must be defined in subclass"):
-        #del TestMapping.version
-        _ = TestMapping.version
+        _ = MappingWithoutConfiguration.version
     with raises(NotImplementedError, match="`ver_name` must be defined in subclass"):
-        #del TestMapping._ver_name
-        _ = TestMapping._ver_name
+        _ = MappingWithoutConfiguration._ver_name
 
 
 
