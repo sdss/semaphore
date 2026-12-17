@@ -164,3 +164,17 @@ def test_get_mapping_path(python_version, files_function):
 
         assert g.MAPPING_PATH == os.path.dirname(mock_file)
         assert g.MAPPING_BASENAME == "sdss5_target_1_with_groups.csv"
+
+def test_sdss6_targeting_flags_loads_latest_mapping():
+    flags = SDSS6_TargetingFlags()
+
+    versions = flags._available_mapping_versions()
+    latest_version = max(versions)
+
+    assert versions
+    assert flags.version == latest_version
+    assert flags.MAPPING_BASENAME == (
+        f"sdss6_target_{latest_version}_with_groups.csv"
+    )
+    assert flags.MAPPING_PATH
+    assert flags.mapping
