@@ -1,5 +1,8 @@
-__version__ = "0.2.8"
-
+try:
+    from importlib.metadata import version
+except ImportError:
+    from importlib_metadata import version
+__version__ = version(__package__)
 import numpy as np
 import warnings
 import os.path as ptt
