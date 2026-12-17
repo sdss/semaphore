@@ -310,6 +310,7 @@ class TargetingFlags(BaseTargetingFlags):
     dtype, n_bits = (np.uint8, 8)
     version = 4
     _ver_name = 'SDSSC2BV'
+    survey = 'sdss5'
     _MAPPING_BASENAME = "sdss5_target_{version}_with_groups.csv"
         
     # TODO: Metadata about mapping version should be stored in the MAPPING_BASENAME file
@@ -327,5 +328,34 @@ class TargetingFlags(BaseTargetingFlags):
         """Initialize TargetingFlags with an optional sdssc2bv value."""
         if sdssc2bv is None:
             sdssc2bv = int(os.getenv('SDSSC2BV', default=self.version))
+        self.set_version(sdssc2bv)
+        super().__init__(array)
+
+SDSS5_TargetingFlags = TargetingFlags # alias to preserve the old class name
+
+class SDSS6_TargetingFlags(BaseTargetingFlags):
+
+    """Communicating with SDSS-VI targeting flags."""
+
+    dtype, n_bits = (np.uint8, 8)
+    _ver_name = 'SDSS6CBV'
+    _MAPPING_BASENAME = "sdss6_target_{version}_with_groups.csv"
+    version = None
+    survey = 'sdss6'
+            
+    def __init__(self,
+                 array: Optional[Union[np.ndarray, Iterable[Iterable[int]],
+                                 Iterable[bytearray], Iterable['BaseFlags']]] = None, #Flag array
+                 sdss6cbv: Optional[int] = None, #manually set the Carton to bit version
+                 *params,  # *params for extra (unexpected) positional arguments
+                 **kwargs  # **kwargs for extra (unexpected) keyword arguments
+                 ) -> None:
+        """Initialize TargetingFlags with an optional sdssc2bv value."""
+
+        if self.version is None:
+            self.version = max(self._available_mapping_versions())
+        if sdssc2bv is None:
+            sdssc2bv = os.getenv('SDSS6CBV', default=self.version)
+            sdssc2bv = int(sdssc2bv)
         self.set_version(sdssc2bv)
         super().__init__(array)
