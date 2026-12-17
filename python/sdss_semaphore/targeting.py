@@ -231,8 +231,39 @@ class BaseTargetingFlags(BaseFlags):
         raise NotImplementedError(f"`_MAPPING_BASENAME` must be defined in subclass")
 
     @classmethod
+    def _available_mapping_versions(cls) -> List[int]:
+        """Return available mapping versions for one survey."""
+        package = __name__.split(".")[0]
+
+        try:  # Python 3.9+
+            etc = resources.files(package).joinpath("etc")
+            mapping_names = {item.name for item in etc.iterdir()}
+
+        except AttributeError:  # Python 3.7–3.8
+            mapping_names = set(resources.contents(f"{package}.etc"))
+
+        prefix, suffix = cls._MAPPING_BASENAME.split('{version}')
+
+        versions = []
+        for name in mapping_names:
+            if name.startswith(prefix) and name.endswith(suffix):
+                version_text = name[len(prefix):-len(suffix)]
+                try:
+                    versions.append(int(version_text))
+                except ValueError:
+                    pass
+
+        if not versions:
+            raise InvalidMappingFileFormatError(
+                f"{cls._MAPPING_BASENAME} is invalid or has no mapping files"
+            )
+
+        return sorted(versions)
+
+
+    @classmethod
     def set_version(cls, version: int):
-        """Set the SDSSC2BV value and reload the mapping."""
+        """Set the mapping version value and reload the mapping."""
         if getattr(cls, "version", None) == version and hasattr(cls, "_mapping_"):
             # If the version matches the current one and the mapping is cached, do nothing
             return
@@ -240,7 +271,7 @@ class BaseTargetingFlags(BaseFlags):
         MAPPING_BASENAME = cls._MAPPING_BASENAME.format(version = version)
         try: #python 3.9+
             path = resources.files(__name__.split('.')[0]).joinpath('etc',f'{MAPPING_BASENAME}')
-        except: #python 3.7,3.8
+        except AttributeError: #python 3.7,3.8
             try:
                 with resources.path(__name__.split('.')[0]+'.etc', f'{MAPPING_BASENAME}') as path:
                     path = str(path)
@@ -266,6 +297,10 @@ class BaseTargetingFlags(BaseFlags):
 
 class InvalidVersionWarning(Warning):
     """Custom warning for invalid version values."""
+    pass
+
+class InvalidMappingFileFormatError(ValueError):
+    """Raised when no target mapping exists for the requested MAPPING_BASENAME."""
     pass
 
 class TargetingFlags(BaseTargetingFlags):
