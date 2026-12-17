@@ -291,9 +291,13 @@ class BaseTargetingFlags(BaseFlags):
         cls.MAPPING_PATH = os.path.dirname(path)
         cls.MAPPING_BASENAME = MAPPING_BASENAME
 
-        # Clear the cached mapping so it will be reloaded
-        if hasattr(cls, '_mapping_'):
-            del cls._mapping_
+        # Clear all mapping-dependent caches.
+        for cache_name in (
+            "_mapping_",
+            "_bit_position_from_carton_pk_",
+        ):
+            if cache_name in vars(cls):
+                delattr(cls, cache_name)
 
 class InvalidVersionWarning(Warning):
     """Custom warning for invalid version values."""
@@ -308,10 +312,10 @@ class TargetingFlags(BaseTargetingFlags):
     """Communicating with SDSS-V targeting flags."""
 
     dtype, n_bits = (np.uint8, 8)
-    version = 4
     _ver_name = 'SDSSC2BV'
-    survey = 'sdss5'
     _MAPPING_BASENAME = "sdss5_target_{version}_with_groups.csv"
+    version = None
+    survey = 'sdss5'
         
     # TODO: Metadata about mapping version should be stored in the MAPPING_BASENAME file
     #       and be assigned as a cached class property once the file is loaded.
@@ -326,6 +330,8 @@ class TargetingFlags(BaseTargetingFlags):
                  **kwargs  # **kwargs for extra (unexpected) keyword arguments
                  ) -> None:
         """Initialize TargetingFlags with an optional sdssc2bv value."""
+        if self.version is None:
+            type(self).version = max(self._available_mapping_versions())
         if sdssc2bv is None:
             sdssc2bv = int(os.getenv('SDSSC2BV', default=self.version))
         self.set_version(sdssc2bv)
@@ -353,7 +359,7 @@ class SDSS6_TargetingFlags(BaseTargetingFlags):
         """Initialize TargetingFlags with an optional sdssc2bv value."""
 
         if self.version is None:
-            self.version = max(self._available_mapping_versions())
+            type(self).version = max(self._available_mapping_versions())
         if sdssc2bv is None:
             sdssc2bv = os.getenv('SDSS6CBV', default=self.version)
             sdssc2bv = int(sdssc2bv)
