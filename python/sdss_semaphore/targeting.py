@@ -360,8 +360,8 @@ class SDSS6_TargetingFlags(BaseTargetingFlags):
 
         if self.version is None:
             type(self).version = max(self._available_mapping_versions())
-        if sdssc2bv is None:
-            sdssc2bv = os.getenv('SDSS6CBV', default=self.version)
-            sdssc2bv = int(sdssc2bv)
-        self.set_version(sdssc2bv)
+        if sdss6cbv is None:
+            sdss6cbv = os.getenv('SDSS6CBV', default=self.version)
+            sdss6cbv = int(sdss6cbv)
+        self.set_version(sdss6cbv)
         super().__init__(array)
